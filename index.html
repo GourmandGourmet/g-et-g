@@ -393,7 +393,9 @@ input[type=file]{font-size:.76rem; color:var(--ink-2);}
   border-radius:9px; font-weight:700; margin:3px 4px 0 0; display:inline-block;}
 
 /* ===== découverte (swipe vertical) ===== */
-.deck{position:relative; max-width:430px; margin:0 auto; height:530px; overflow:hidden; border-radius:20px;}
+.deck{position:relative; max-width:430px; margin:0 auto; height:530px; overflow:hidden; border-radius:20px;
+  touch-action:pan-x; overscroll-behavior:contain;}
+.dcard{touch-action:pan-x;}
 .dcard{position:absolute; inset:0; background:var(--surface); border-radius:20px; overflow:hidden;
   box-shadow:var(--sh-l); display:flex; flex-direction:column; will-change:transform;
   transition:transform .32s cubic-bezier(.22,.8,.3,1), opacity .32s;}
@@ -1156,13 +1158,14 @@ function prefSet(){
 /* ================= RÉGLAGES ================= */
 let ovSet=null;
 function ouvrirReglages(){
-  ovSet=modal('<div id="settings"></div>',"large");
+  const ov=modal('<div id="settings"></div>',"large");
+  ovSet=ov;
   const btn=document.getElementById("btn-set");
   btn.classList.add("on");
-  const fin=()=>{ovSet=null;btn.classList.remove("on");};
-  ovSet.querySelector(".x").onclick=()=>{fin();ovSet&&ovSet.remove();};
-  ovSet.addEventListener("click",e=>{if(e.target===ovSet)fin();});
-  const obs=new MutationObserver(()=>{if(!document.body.contains(ovSet)){fin();obs.disconnect();}});
+  const fermer=()=>{ovSet=null;btn.classList.remove("on");ov.remove();};
+  ov.querySelector(".x").onclick=fermer;
+  ov.onclick=e=>{if(e.target===ov)fermer();};
+  const obs=new MutationObserver(()=>{if(!document.body.contains(ov)){ovSet=null;btn.classList.remove("on");obs.disconnect();}});
   obs.observe(document.body,{childList:true});
   drawSet();
 }
@@ -2945,18 +2948,29 @@ function bindDeco(){
     },300);
   };
   let y0=null,moving=false;
-  dc.addEventListener("touchstart",e=>{y0=e.touches[0].clientY;moving=true;},{passive:true});
+  let x0=null,axe=null;
+  dc.addEventListener("touchstart",e=>{
+    y0=e.touches[0].clientY;x0=e.touches[0].clientX;axe=null;moving=true;},{passive:true});
   dc.addEventListener("touchmove",e=>{
     if(!moving)return;
-    const dy=e.touches[0].clientY-y0;
+    const dy=e.touches[0].clientY-y0, dx=e.touches[0].clientX-x0;
+    if(axe===null){
+      if(Math.abs(dy)<6&&Math.abs(dx)<6)return;
+      axe=Math.abs(dy)>Math.abs(dx)?"y":"x";
+    }
+    if(axe!=="y"){moving=false;return;}
+    e.preventDefault();                       // la page ne bouge plus
     dc.style.transition="none";dc.style.transform=`translateY(${dy*.55}px)`;
-    dc.style.opacity=String(Math.max(.4,1-Math.abs(dy)/430));},{passive:true});
-  dc.addEventListener("touchend",e=>{
-    if(!moving)return;moving=false;
+    dc.style.opacity=String(Math.max(.4,1-Math.abs(dy)/430));},{passive:false});
+  const relache=e=>{
+    if(!moving)return;moving=false;axe=null;
     const dy=e.changedTouches[0].clientY-y0;
     dc.style.transition="";
     if(Math.abs(dy)>70)go(dy<0?1:-1);
-    else{dc.style.transform="translateY(0)";dc.style.opacity="1";}},{passive:true});
+    else{dc.style.transform="translateY(0)";dc.style.opacity="1";}
+  };
+  dc.addEventListener("touchend",relache,{passive:true});
+  dc.addEventListener("touchcancel",relache,{passive:true});
   let lock=false;
   document.getElementById("deck").addEventListener("wheel",e=>{
     e.preventDefault();
