@@ -334,7 +334,17 @@ input[type=file]{font-size:.76rem; color:var(--ink-2);}
 .vchip.ok{border-color:var(--green); color:var(--green); background:var(--green-pale);}
 .vchip.porte{opacity:.4;}
 .vchip:active{cursor:grabbing;}
-@media(max-width:719px){nav button{font-size:.68rem; padding:13px 2px;}}
+@media(max-width:719px){
+  nav button{font-size:.78rem; padding:16px 1px 15px; letter-spacing:-.02em; border-top-width:4px;}
+  nav button.on{border-top-width:4px;}
+}
+@media(max-width:400px){nav button{font-size:.72rem;}}
+@media(max-width:560px){
+  .sec-head{gap:8px 10px;}
+  .sec-head h2{flex:1 0 100%; font-size:1.4rem; line-height:1.15;}
+  .sec-head .count{order:2;}
+  .sec-head .btn{order:3; margin-left:auto;}
+}
 .dst{display:flex; flex-direction:column; gap:4px;}
 .dst-r{display:flex; align-items:center; gap:9px; padding:7px 0; border-bottom:1px solid var(--line); flex-wrap:wrap;}
 .dst-r:last-child{border-bottom:none;}
@@ -1170,7 +1180,7 @@ const ghTok=()=>localStorage.getItem("gh-token")||"";
 const ghGist=()=>localStorage.getItem("gh-gist")||"";
 const ghDate=()=>localStorage.getItem("gh-date")||"";
 const FICHIER_GIST="g-et-g.json";
-const VERSION="40";
+const VERSION="41";
 const VERSION_DATE="31 août 2026";
 
 function paquet(){
