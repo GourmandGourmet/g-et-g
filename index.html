@@ -1170,7 +1170,7 @@ const ghTok=()=>localStorage.getItem("gh-token")||"";
 const ghGist=()=>localStorage.getItem("gh-gist")||"";
 const ghDate=()=>localStorage.getItem("gh-date")||"";
 const FICHIER_GIST="g-et-g.json";
-const VERSION="37";
+const VERSION="40";
 const VERSION_DATE="31 août 2026";
 
 function paquet(){
@@ -1232,6 +1232,50 @@ function appliquerCloud(j){
   localStorage.setItem("gh-date",new Date().toISOString());
 }
 
+function fusionnerCloud(j){
+  let nR=0,nI=0,nC=0,nP=0;
+  const titres=S.recipes.map(r=>norm(r.title||""));
+  (j.recipes||[]).forEach(r=>{
+    if(titres.includes(norm(r.title||"")))return;
+    if(!r.tags)r.tags=[];
+    if(!r.historique)r.historique=r.lastCooked?[r.lastCooked]:[];
+    S.recipes.push(r);titres.push(norm(r.title||""));nR++;
+  });
+  Object.entries(j.fridge||{}).forEach(([n,v])=>{
+    const k=Object.keys(S.fridge).find(x=>norm(x)===norm(n));
+    if(k){
+      if(v.have&&!S.fridge[k].have){S.fridge[k].have=true;nI++;}
+      if(v.qte&&!S.fridge[k].qte)S.fridge[k].qte=v.qte;
+      if(v.peremption&&!S.fridge[k].peremption)S.fridge[k].peremption=v.peremption;
+    }else{ S.fridge[n]=migre(v); if(v.have)nI++; }
+  });
+  (j.shopping||[]).forEach(it=>{
+    if(!S.shopping.some(x=>motsForts(x.name).join(" ")===motsForts(it.name).join(" ")))
+      {S.shopping.push(it);nC++;}
+  });
+  S.plan=S.plan||{};
+  Object.entries(j.plan||{}).forEach(([k,v])=>{
+    if(Array.isArray(v))v={matin:[],midi:[],soir:v};
+    let loc=S.plan[k];
+    if(Array.isArray(loc))loc={matin:[],midi:[],soir:loc};
+    loc=loc||{matin:[],midi:[],soir:[]};
+    REPAS.forEach(([m])=>{
+      loc[m]=loc[m]||[];
+      (v[m]||[]).forEach(id=>{if(!loc[m].includes(id)){loc[m].push(id);nP++;}});
+    });
+    S.plan[k]=loc;
+  });
+  save();saveF();saveC();set("plan-v1",S.plan);
+  localStorage.setItem("gh-date",new Date().toISOString());
+  return{nR,nI,nC,nP};
+}
+
+async function pousserAuto(motif){
+  if(!ghTok()||!ghGist())return false;
+  try{ await envoyerCloud(); flash(motif+" \u2014 envoy\u00e9 vers tes autres appareils"); return true; }
+  catch(e){ flash("Enregistr\u00e9 ici, mais l'envoi a \u00e9chou\u00e9"); return false; }
+}
+
 function carteSync(){
   const t=ghTok(), g=ghGist(), d=ghDate();
   return `<div class="set-card ${t&&g?'ok':''}">
@@ -1282,15 +1326,26 @@ function brancherSync(b){
     const st=b("sy-st");st.textContent="Lecture\u2026";b("sy-pull").disabled=true;
     try{
       const j=await lireCloud();
-      const q=`Sauvegarde en ligne du ${new Date(j.exportedAt).toLocaleString("fr-FR")} :\n`
-        +`${(j.recipes||[]).length} recette(s), ${Object.values(j.fridge||{}).filter(v=>v.have).length} ingr\u00e9dient(s).\n\n`
-        +`Sur cet appareil : ${S.recipes.length} recette(s).\n\n`
-        +`Remplacer les donn\u00e9es de cet appareil par celles en ligne ?`;
-      if(!confirm(q)){st.textContent="Annul\u00e9.";b("sy-pull").disabled=false;return;}
-      appliquerCloud(j);
-      drawSet();draw();
-      const s2=document.getElementById("sy-st");
-      if(s2)s2.textContent="R\u00e9cup\u00e9r\u00e9 \u2014 "+S.recipes.length+" recette(s).";
+      const ov2=modal(`<h3>Récupérer la sauvegarde</h3>
+        <div class="smeta">En ligne, ${new Date(j.exportedAt).toLocaleString("fr-FR")} :
+          ${(j.recipes||[]).length} recette(s). Sur cet appareil : ${S.recipes.length}.</div>
+        <div class="acts" style="margin-top:18px">
+          <button class="btn v big" id="rc-fus">Fusionner</button>
+          <button class="btn" id="rc-rep">Remplacer</button>
+          <button class="btn g" id="rc-ann">Annuler</button>
+        </div>
+        <div class="hint" style="margin-top:10px"><b>Fusionner</b> ajoute ce qui manque ici et ne supprime rien.
+          <b>Remplacer</b> efface les données de cet appareil au profit de celles en ligne.</div>`);
+      const finPull=t2=>{ov2.remove();drawSet();draw();
+        const s2=document.getElementById("sy-st");if(s2)s2.textContent=t2;};
+      ov2.querySelector("#rc-ann").onclick=()=>{ov2.remove();st.textContent="Annulé.";b("sy-pull").disabled=false;};
+      ov2.querySelector("#rc-fus").onclick=()=>{
+        const r=fusionnerCloud(j);
+        finPull(`Fusionné — ${r.nR} recette(s), ${r.nI} ingrédient(s), ${r.nC} article(s), ${r.nP} repas ajouté(s).`);};
+      ov2.querySelector("#rc-rep").onclick=()=>{
+        if(!confirm("Effacer les données de cet appareil au profit de celles en ligne ?"))return;
+        appliquerCloud(j);finPull("Remplacé — "+S.recipes.length+" recette(s).");};
+
     }catch(e){st.textContent="\u00c9chec : "+e.message;b("sy-pull").disabled=false;}
   };
   if(b("sy-gid"))b("sy-gid").onclick=e=>{e.target.select();};
@@ -1530,7 +1585,7 @@ function bindCarnet(){
 
 /* ================= AJOUT ================= */
 let mode="manuel",prev=null,ded=null,indices="";
-function formAjout(){const ov=modal(bodyAjout());bindAjout(ov);}
+function formAjout(){dernierLien="";const ov=modal(bodyAjout());bindAjout(ov);}
 function redrawAjout(ov){
   ov.querySelector(".sheet").innerHTML=`<button class="x">×</button><div class="gingham-band"></div>`+bodyAjout();
   ov.querySelector(".x").onclick=()=>ov.remove();bindAjout(ov);
@@ -1570,8 +1625,10 @@ function bodyAjout(){
       <label class="lbl">Lien de la vidéo</label>
       <input type="url" id="f-url" placeholder="https://..." value="${esc(prev?.videoUrl||'')}"/>
       <div class="acts" style="margin-top:8px">
-        <button class="btn" id="f-paste">📋 Coller le lien copié</button>
+        <button class="btn v" id="f-scan">🔎 Analyser ce lien</button>
+        <button class="btn" id="f-paste">📋 Coller</button>
       </div>
+      <div class="hint">Colle le lien dans le champ (appui long → Coller), puis touche <b>Analyser ce lien</b>.</div>
       <label class="lbl">Légende, description ou transcription</label>
       <textarea id="f-cap" placeholder="Colle le texte publié sous la vidéo — emojis et hashtags compris. Sur YouTube : menu ··· puis Afficher la transcription.">${esc(indices)}</textarea>
       <div class="acts"><button class="btn" id="f-vgo">Extraire la recette</button></div>
@@ -1604,7 +1661,7 @@ function bodyAjout(){
 }
 function bindAjout(ov){
   const b=i=>ov.querySelector("#"+i);
-  ov.querySelectorAll("[data-m]").forEach(x=>x.onclick=()=>{mode=x.dataset.m;prev=null;ded=null;indices="";redrawAjout(ov);});
+  ov.querySelectorAll("[data-m]").forEach(x=>x.onclick=()=>{mode=x.dataset.m;prev=null;ded=null;indices="";dernierLien="";redrawAjout(ov);});
   const lis=()=>{const c=ov.querySelector('input[name="lis"]:checked');return c?c.value:"ocr";};
   const CONS=`Voici une ou plusieurs photos d'UNE MÊME recette (pages successives, recto/verso, plusieurs angles). Combine-les en une seule recette.
 
@@ -1710,18 +1767,49 @@ ${t}`,"texte",1800);
     };
   }
 
+  if(b("f-scan"))b("f-scan").onclick=()=>{
+    const champ=b("f-url"), st=b("f-st");
+    const m=(champ.value||"").match(/https?:\/\/\S+/);
+    if(!m){st.textContent="Colle d'abord le lien de la vidéo dans le champ ci-dessus.";champ.focus();return;}
+    const u=m[0].replace(/[)\].,]+$/,"");
+    champ.value=u;
+    prev={...(prev||{}),videoUrl:u};
+    dernierLien="";
+    lancerCascade(ov,u);
+  };
+  if(b("f-url")){
+    const champ=b("f-url");
+    const auto=()=>{
+      const m=(champ.value||"").match(/https?:\/\/\S+/);
+      if(!m)return;
+      const u=m[0].replace(/[)\].,]+$/,"");
+      champ.value=u;
+      prev={...(prev||{}),videoUrl:u};
+      lancerCascade(ov,u);
+    };
+    champ.addEventListener("paste",()=>setTimeout(auto,60));
+    champ.addEventListener("change",auto);
+    champ.addEventListener("blur",auto);
+  }
   if(b("f-paste"))b("f-paste").onclick=async()=>{
     const st=b("f-st");
     try{
       const t=await navigator.clipboard.readText();
       const m=(t||"").match(/https?:\/\/\S+/);
-      if(!m){st.textContent="Le presse-papiers ne contient pas de lien.";return;}
+      if(!m){
+        st.innerHTML="Aucun lien trouvé dans le presse-papiers.<br>"
+          +"Reprends le partage depuis TikTok, ou reste appuyé sur le champ ci-dessus et choisis Coller.";
+        const c=b("f-url"); if(c)c.focus();
+        return;
+      }
       const u=m[0].replace(/[)\].,]+$/,"");
       b("f-url").value=u;
       prev={...(prev||{}),videoUrl:u};
       lancerCascade(ov,u);
     }catch(e){
-      st.textContent="Lecture du presse-papiers refusée. Reste appuyé sur le champ ci-dessus puis choisis Coller.";
+      st.innerHTML="iOS n'autorise pas la lecture automatique ici.<br>"
+        +"<b>Reste appuyé sur le champ du lien ci-dessus, puis choisis Coller</b> : l'analyse partira toute seule.";
+      const c=b("f-url"); if(c)c.focus();
     }
   };
   if(b("f-vgo"))b("f-vgo").onclick=async()=>{
@@ -1787,8 +1875,12 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour ni balises mark
       source:mode,lastCooked:null,historique:[],addedAt:new Date().toISOString()});
     if(!save()){S.recipes.pop();alert("⚠️ Non enregistrée : mémoire pleine.\n\nTes champs sont conservés. Exporte, puis retire des photos d'anciennes recettes.");return;}
     const nouv=S.recipes[S.recipes.length-1];
+    const partage=venuDuPartage;venuDuPartage=false;
     prev=null;ded=null;indices="";ov.remove();draw();flash("« "+t+" » ajoutée");
-    if(key())classerIA([nouv]).then(()=>draw()).catch(()=>{});
+    const suite=()=>{ if(partage)pousserAuto("« "+t+" »"); };
+    if(key())classerIA([nouv]).then(()=>{draw();suite();}).catch(suite);
+    else suite();
+
   };
 }
 
@@ -1908,7 +2000,10 @@ async function oembed(u){
   }catch(e){clearTimeout(t);return null;}
 }
 
+let venuDuPartage=false;
+let dernierLien="";
 function ouvrirPartage(url){
+  venuDuPartage=true;dernierLien="";
   mode="video";prev={videoUrl:url};indices="";ded=null;
   const ov=modal(bodyAjout());
   bindAjout(ov);
@@ -1916,12 +2011,15 @@ function ouvrirPartage(url){
 }
 
 async function lancerCascade(ov,url){
+  if(!url||url===dernierLien)return;
+  dernierLien=url;
   const st=()=>ov.querySelector("#f-st");
   const cap=()=>ov.querySelector("#f-cap");
   const p=plateforme(url)||"cette vid\u00e9o";
   if(st())st().innerHTML=`\u2460 Je tente de r\u00e9cup\u00e9rer la description sur ${esc(p)}\u2026`;
 
-  const texte=await oembed(url);
+  let texte=null;
+  try{ texte=await oembed(url); }catch(e){ texte=null; }
 
   if(!texte){
     if(st())st().innerHTML=`<b>\u00c9tape 1 impossible.</b> ${esc(p)} ne laisse pas ton navigateur lire la description
