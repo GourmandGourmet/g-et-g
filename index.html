@@ -4,6 +4,10 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
 <title>G&amp;G — Gourmand &amp; Gourmet</title>
+<link rel="apple-touch-icon" href="icon.png"/>
+<link rel="icon" href="icon.png"/>
+<meta name="apple-mobile-web-app-title" content="G&amp;G"/>
+<meta name="theme-color" content="#FBF4E6"/>
 <style>
 :root{
   --cream:#FBF4E6; --cream-2:#F3E9D6; --surface:#FFFDF9;
@@ -1166,7 +1170,7 @@ const ghTok=()=>localStorage.getItem("gh-token")||"";
 const ghGist=()=>localStorage.getItem("gh-gist")||"";
 const ghDate=()=>localStorage.getItem("gh-date")||"";
 const FICHIER_GIST="g-et-g.json";
-const VERSION="33";
+const VERSION="37";
 const VERSION_DATE="31 août 2026";
 
 function paquet(){
@@ -1565,6 +1569,9 @@ function bodyAjout(){
     ${mode==="video"?`
       <label class="lbl">Lien de la vidéo</label>
       <input type="url" id="f-url" placeholder="https://..." value="${esc(prev?.videoUrl||'')}"/>
+      <div class="acts" style="margin-top:8px">
+        <button class="btn" id="f-paste">📋 Coller le lien copié</button>
+      </div>
       <label class="lbl">Légende, description ou transcription</label>
       <textarea id="f-cap" placeholder="Colle le texte publié sous la vidéo — emojis et hashtags compris. Sur YouTube : menu ··· puis Afficher la transcription.">${esc(indices)}</textarea>
       <div class="acts"><button class="btn" id="f-vgo">Extraire la recette</button></div>
@@ -1703,6 +1710,20 @@ ${t}`,"texte",1800);
     };
   }
 
+  if(b("f-paste"))b("f-paste").onclick=async()=>{
+    const st=b("f-st");
+    try{
+      const t=await navigator.clipboard.readText();
+      const m=(t||"").match(/https?:\/\/\S+/);
+      if(!m){st.textContent="Le presse-papiers ne contient pas de lien.";return;}
+      const u=m[0].replace(/[)\].,]+$/,"");
+      b("f-url").value=u;
+      prev={...(prev||{}),videoUrl:u};
+      lancerCascade(ov,u);
+    }catch(e){
+      st.textContent="Lecture du presse-papiers refusée. Reste appuyé sur le champ ci-dessus puis choisis Coller.";
+    }
+  };
   if(b("f-vgo"))b("f-vgo").onclick=async()=>{
     const cap=b("f-cap").value.trim(),url=b("f-url").value.trim(),st=b("f-st");
     if(!cap){st.textContent="Colle d'abord la légende ou la transcription.";return;}
@@ -1774,30 +1795,82 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour ni balises mark
 /* ================= PARTAGE DEPUIS LE TÉLÉPHONE ================= */
 function aidePartage(){
   const base=location.href.split("?")[0];
-  modal(`<h3>Partager une vid\u00e9o vers G&amp;G</h3>
-    <div class="smeta">Depuis TikTok, YouTube ou Instagram, envoyer un lien directement dans ton carnet.</div>
-    <h5>Sur iPhone \u2014 un Raccourci \u00e0 cr\u00e9er une fois</h5>
+  modal(`<h3>Partager une vidéo vers G&amp;G</h3>
+    <div class="smeta">iPhone : un Raccourci à créer une fois. Les libellés anglais sont indiqués entre parenthèses.</div>
+
+    <div class="note"><b>Deux formules, à choisir.</b><br>
+      <b>A · Ouvrir</b> — le raccourci ouvre G&amp;G dans ton navigateur. Le plus direct, mais iOS interdit
+      d'ouvrir l'icône de l'écran d'accueil : ça atterrit toujours dans le navigateur.<br>
+      <b>B · Copier</b> — le raccourci copie juste le lien. Tu ouvres G&amp;G depuis ton icône, puis
+      Carnet → Ajouter → Vidéo → <b>Coller le lien copié</b>. Un geste de plus, mais ça reste dans ton app.</div>
+
+    <h5>Formule B · la plus courte à créer</h5>
     <ol class="aide">
-      <li>Ouvre l'app <b>Raccourcis</b>, touche <b>+</b> pour en cr\u00e9er un nouveau.</li>
-      <li>Touche le nom en haut \u2192 <b>D\u00e9tails</b> \u2192 active <b>Afficher dans la feuille de partage</b>.
-        Dans les types accept\u00e9s, ne garde que <b>URL</b>.</li>
-      <li>Ajoute l'action <b>Texte</b> et colle ceci dedans :<br>
-        <code class="gid">${esc(base)}?video=</code><br>
-        puis, juste apr\u00e8s le signe \u00e9gal, ins\u00e8re la variable <b>Entr\u00e9e du raccourci</b>.</li>
-      <li>Ajoute l'action <b>Ouvrir les URL</b> en dessous.</li>
-      <li>Nomme-le <b>Ajouter \u00e0 G&amp;G</b> et enregistre.</li>
+      <li><b>Raccourcis</b> → <b>+</b> → <b>Ajouter une action</b> (<i>Add Action</i>).</li>
+      <li>Cherche <b>Copier dans le presse-papiers</b> (<i>Copy to Clipboard</i>) et ajoute-la.
+        Elle prend l'<b>Entrée du raccourci</b> automatiquement.</li>
+      <li>Panneau <b>Détails</b> (<i>Details</i>) → <b>Afficher dans la feuille de partage</b>
+        (<i>Show in Share Sheet</i>) → types acceptés : <b>URLs</b> uniquement.</li>
+      <li>Nomme-le <b>Copier pour G&amp;G</b>. C'est tout : deux actions, pas d'adresse à taper.</li>
     </ol>
-    <div class="hint">Ensuite : sur une vid\u00e9o, bouton Partager \u2192 <b>Ajouter \u00e0 G&amp;G</b>. L'app s'ouvre et se lance toute seule.</div>
+
+    <h5>Formule A · 1 · Nouveau raccourci</h5>
+    <ol class="aide">
+      <li>Ouvre <b>Raccourcis</b> (<i>Shortcuts</i>), onglet du bas, puis <b>+</b> en haut à droite.</li>
+    </ol>
+
+    <h5>2 · L'action Texte</h5>
+    <ol class="aide">
+      <li>Touche <b>Ajouter une action</b> (<i>Add Action</i>), cherche <b>Texte</b> (<i>Text</i>), choisis-la.</li>
+      <li>Dans le cadre, colle exactement :<br><code class="gid">${esc(base)}?video=</code></li>
+      <li>Curseur <b>juste après le signe =</b>, sans espace. Au-dessus du clavier, touche
+        <b>Entrée du raccourci</b> (<i>Shortcut Input</i>). Une pastille bleue s'insère.</li>
+    </ol>
+    <div class="note">Sur beaucoup de versions d'iOS, insérer cette variable <b>active toute seule</b> l'affichage
+      dans le menu Partager. L'étape 4 sert alors juste à vérifier.</div>
+
+    <h5>3 · L'action Ouvrir</h5>
+    <ol class="aide">
+      <li>Touche <b>+</b>, cherche <b>Ouvrir les URL</b> (<i>Open URLs</i>).</li>
+      <li>Si un champ vide apparaît, touche-le et choisis la variable <b>Texte</b> (<i>Text</i>).</li>
+    </ol>
+
+    <h5>4 · Vérifier l'affichage dans Partager</h5>
+    <div class="hint">Le panneau <b>Détails</b> (<i>Details</i>) se trouve à l'un de ces trois endroits selon ta version :</div>
+    <ol class="aide">
+      <li>Le bouton <b>ⓘ</b> (<i>Info</i>) dans la barre du bas de l'éditeur.</li>
+      <li>Ou le <b>nom du raccourci en haut</b> → menu déroulant → <b>Détails</b> (<i>Details</i>).</li>
+      <li>Ou l'icône de <b>curseurs / engrenage</b> en haut à droite → <i>Shortcut Details</i>.</li>
+    </ol>
+    <ol class="aide">
+      <li>Active <b>Afficher dans la feuille de partage</b> (<i>Show in Share Sheet</i>).</li>
+      <li>Touche <b>Types acceptés</b> (<i>Share Sheet Types</i> ou <i>Accepted Types</i>) et
+        <b>décoche tout sauf URLs</b>.</li>
+      <li>Renomme en <b>Ajouter à G&amp;G</b>, puis <b>OK</b> (<i>Done</i>).</li>
+    </ol>
+
+    <h5>5 · S'en servir</h5>
+    <ol class="aide">
+      <li>Sur un TikTok : <b>Partager</b> → <b>Autre</b> ou <b>Plus</b> (<i>More</i>) pour ouvrir le menu iOS.</li>
+      <li>Fais défiler jusqu'à <b>Ajouter à G&amp;G</b>. La première fois il peut être sous
+        <b>Modifier les actions</b> (<i>Edit Actions</i>) : épingle-le en haut.</li>
+    </ol>
+
+    <div class="warn-box"><b>Si ça ne marche pas</b><br>
+      Absent du menu Partager : l'interrupteur de l'étape 4, et <b>URLs</b> bien coché.<br>
+      Rien ne s'ouvre : <i>Open URLs</i> doit recevoir le <b>Texte</b>, pas l'entrée brute.<br>
+      L'app s'ouvre vide : un espace traîne autour du signe <b>=</b>, ou la pastille est avant lui.</div>
+
     <h5>Sur Android</h5>
-    <div class="hint">Partage \u2192 <b>Copier le lien</b>, puis dans G&amp;G : Carnet \u2192 Ajouter \u2192 Vid\u00e9o, et colle-le.</div>
+    <div class="hint">Partage → <b>Copier le lien</b>, puis G&amp;G : Carnet → Ajouter → Vidéo, et colle.</div>
+
     <h5>Ce que fait la cascade</h5>
     <ol class="aide">
-      <li>Elle tente de r\u00e9cup\u00e9rer la description publique de la vid\u00e9o toute seule.</li>
-      <li>Si le site l'autorise, la recette est extraite sans que tu touches \u00e0 rien.</li>
-      <li>Sinon, elle te demande de coller la l\u00e9gende \u2014 le lien, lui, est d\u00e9j\u00e0 rempli.</li>
+      <li>Elle tente de lire la description publique de la vidéo toute seule.</li>
+      <li>Si la plateforme l'autorise, la recette sort sans rien faire de plus.</li>
+      <li>Sinon elle te demande la légende — le lien est déjà rempli.</li>
     </ol>
-    <div class="warn-box">Les plateformes bloquent souvent la lecture depuis un navigateur. L'\u00e9tape automatique
-      r\u00e9ussit surtout sur YouTube ; sur TikTok et Instagram, pr\u00e9vois le copier-coller.</div>`,"large");
+    <div class="hint">YouTube passe généralement. TikTok et Instagram bloquent souvent : prévois le copier-coller.</div>`,"large");
 }
 function paramPartage(){
   try{
