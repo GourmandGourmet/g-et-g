@@ -81,6 +81,8 @@ main{padding:22px 0 34px;}
 .set-card{background:var(--surface); border:1px solid var(--line); border-radius:var(--r); padding:16px; margin-bottom:11px;}
 .set-card h4{font-size:.72rem; text-transform:uppercase; letter-spacing:.1em; color:var(--ink-2); margin-bottom:10px;}
 .set-card.ok{border-color:var(--green); background:var(--green-pale);}
+.gid{font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.72rem; background:var(--cream-2);
+  padding:1px 6px; border-radius:5px; word-break:break-all;}
 .hint{font-size:.78rem; color:var(--ink-2); line-height:1.5;}
 .rt{display:flex; align-items:center; gap:8px; padding:3px 0; flex-wrap:wrap; font-size:.74rem;}
 .rt b{min-width:116px;}
@@ -474,7 +476,7 @@ input[type=file]{font-size:.76rem; color:var(--ink-2);}
 
 <nav id="nav"></nav>
 <main class="wrap" id="view"></main>
-<div class="wrap foot">G&amp;G · Gourmand &amp; Gourmet</div>
+<div class="wrap foot">G&amp;G · Gourmand &amp; Gourmet · <span id="foot-v"></span></div>
 
 <script>
 /* ================= DONNÉES ================= */
@@ -1156,6 +1158,137 @@ function prefSet(){
 }
 
 /* ================= RÉGLAGES ================= */
+/* ================= SYNCHRONISATION ================= */
+const ghTok=()=>localStorage.getItem("gh-token")||"";
+const ghGist=()=>localStorage.getItem("gh-gist")||"";
+const ghDate=()=>localStorage.getItem("gh-date")||"";
+const FICHIER_GIST="g-et-g.json";
+const VERSION="32";
+const VERSION_DATE="31 août 2026";
+
+function paquet(){
+  return {format:"carnet-vivant", version:5, auteur:monNom(), exportedAt:new Date().toISOString(),
+    recipes:S.recipes, fridge:S.fridge, shopping:S.shopping, plan:S.plan||{}};
+}
+
+async function gh(url,opt){
+  const t=ghTok();
+  if(!t)throw new Error("Aucun jeton GitHub enregistr\u00e9.");
+  let r;
+  try{
+    r=await fetch("https://api.github.com"+url,{...opt,headers:{
+      "Authorization":"Bearer "+t,"Accept":"application/vnd.github+json",
+      "Content-Type":"application/json",...(opt&&opt.headers||{})}});
+  }catch(e){throw new Error("Impossible de joindre GitHub (connexion ?).");}
+  if(r.status===401)throw new Error("Jeton refus\u00e9 (401). V\u00e9rifie-le ou r\u00e9g\u00e9n\u00e8re-le.");
+  if(r.status===403)throw new Error("Acc\u00e8s refus\u00e9 (403). Le jeton doit avoir la permission Gists en \u00e9criture.");
+  if(r.status===404)throw new Error("Sauvegarde introuvable (404). L'identifiant est peut-\u00eatre erron\u00e9.");
+  if(!r.ok)throw new Error("GitHub a r\u00e9pondu "+r.status+".");
+  return r.json();
+}
+
+async function envoyerCloud(){
+  const contenu=JSON.stringify(paquet(),null,1);
+  const corps={description:"Sauvegarde G&G \u2014 "+new Date().toLocaleString("fr-FR"),
+    files:{[FICHIER_GIST]:{content:contenu}}};
+  let d;
+  if(ghGist())d=await gh("/gists/"+ghGist(),{method:"PATCH",body:JSON.stringify(corps)});
+  else{corps.public=false;d=await gh("/gists",{method:"POST",body:JSON.stringify(corps)});
+       localStorage.setItem("gh-gist",d.id);}
+  localStorage.setItem("gh-date",new Date().toISOString());
+  return d.id;
+}
+
+async function lireCloud(){
+  if(!ghGist())throw new Error("Aucune sauvegarde en ligne. Envoie d'abord depuis l'appareil de r\u00e9f\u00e9rence.");
+  const d=await gh("/gists/"+ghGist());
+  const f=d.files&&d.files[FICHIER_GIST];
+  if(!f)throw new Error("Le fichier "+FICHIER_GIST+" est absent de cette sauvegarde.");
+  let txt=f.content;
+  if(f.truncated&&f.raw_url){
+    const r=await fetch(f.raw_url);
+    txt=await r.text();
+  }
+  const j=JSON.parse(txt);
+  if(j.format!=="carnet-vivant")throw new Error("Ce n'est pas une sauvegarde G&G.");
+  return j;
+}
+
+function appliquerCloud(j){
+  S.recipes=Array.isArray(j.recipes)?j.recipes:[];
+  S.recipes.forEach(r=>{if(!r.tags)r.tags=[];if(!r.historique)r.historique=r.lastCooked?[r.lastCooked]:[];});
+  if(j.fridge){S.fridge={};Object.entries(j.fridge).forEach(([n,v])=>S.fridge[n]=migre(v));
+    Object.entries(BASE).forEach(([c,arr])=>arr.forEach(n=>{if(!S.fridge[n])S.fridge[n]={category:c,have:false};}));}
+  S.shopping=Array.isArray(j.shopping)?j.shopping:[];
+  S.plan=j.plan||{};
+  save();saveF();saveC();set("plan-v1",S.plan);
+  localStorage.setItem("gh-date",new Date().toISOString());
+}
+
+function carteSync(){
+  const t=ghTok(), g=ghGist(), d=ghDate();
+  return `<div class="set-card ${t&&g?'ok':''}">
+    <h4>Synchronisation</h4>
+    ${t?`<div class="hint">Jeton enregistr\u00e9 (\u2026${esc(t.slice(-4))}).
+        ${g?`Sauvegarde en ligne : <code class="gid">${esc(g)}</code>.`:"Aucune sauvegarde en ligne pour l'instant."}
+        ${d?`<br>Dernier \u00e9change : ${new Date(d).toLocaleString("fr-FR")}.`:""}</div>
+      <div class="acts">
+        <button class="btn p sm" id="sy-push">\u2191 Envoyer</button>
+        <button class="btn sm" id="sy-pull">\u2193 R\u00e9cup\u00e9rer</button>
+        <button class="btn g sm" id="sy-off">Oublier ce jeton</button>
+      </div>
+      ${g?`<label class="lbl">Identifiant \u00e0 recopier sur ton autre appareil</label>
+        <input type="text" id="sy-gid" value="${esc(g)}" readonly/>`:""}
+      <div class="hint" style="margin-top:8px">Envoyer \u00e9crase la version en ligne. R\u00e9cup\u00e9rer remplace les donn\u00e9es de cet appareil.</div>`
+    :`<div class="hint">Garde le m\u00eame carnet sur ton ordinateur et ton t\u00e9l\u00e9phone, via un Gist secret de ton compte GitHub.
+        Cr\u00e9e un jeton sur <b>github.com/settings/tokens</b> (Tokens classic \u2192 Generate new token) en cochant uniquement la case <b>gist</b>.</div>
+      <input type="password" id="sy-tok" placeholder="ghp_\u2026" style="margin-top:9px"/>
+      <label class="lbl">Identifiant d'une sauvegarde existante (si tu en as d\u00e9j\u00e0 une)</label>
+      <input type="text" id="sy-gid2" placeholder="laisse vide pour en cr\u00e9er une"/>
+      <div class="acts"><button class="btn p sm" id="sy-save">Activer</button></div>`}
+    <div class="status" id="sy-st"></div>
+  </div>`;
+}
+
+function brancherSync(b){
+  if(b("sy-save"))b("sy-save").onclick=()=>{
+    const t=b("sy-tok").value.trim(), g=b("sy-gid2").value.trim();
+    if(!t)return alert("Colle d'abord ton jeton GitHub.");
+    localStorage.setItem("gh-token",t);
+    if(g)localStorage.setItem("gh-gist",g);
+    drawSet();
+  };
+  if(b("sy-off"))b("sy-off").onclick=()=>{
+    if(!confirm("Oublier le jeton sur cet appareil ?\n\nTa sauvegarde en ligne et tes donn\u00e9es locales restent intactes."))return;
+    localStorage.removeItem("gh-token");drawSet();
+  };
+  if(b("sy-push"))b("sy-push").onclick=async()=>{
+    const st=b("sy-st");st.textContent="Envoi\u2026";b("sy-push").disabled=true;
+    try{
+      const id=await envoyerCloud();
+      drawSet();
+      const s2=document.getElementById("sy-st");
+      if(s2)s2.textContent="Envoy\u00e9 \u2014 "+S.recipes.length+" recette(s). Identifiant : "+id;
+    }catch(e){st.textContent="\u00c9chec : "+e.message;b("sy-push").disabled=false;}
+  };
+  if(b("sy-pull"))b("sy-pull").onclick=async()=>{
+    const st=b("sy-st");st.textContent="Lecture\u2026";b("sy-pull").disabled=true;
+    try{
+      const j=await lireCloud();
+      const q=`Sauvegarde en ligne du ${new Date(j.exportedAt).toLocaleString("fr-FR")} :\n`
+        +`${(j.recipes||[]).length} recette(s), ${Object.values(j.fridge||{}).filter(v=>v.have).length} ingr\u00e9dient(s).\n\n`
+        +`Sur cet appareil : ${S.recipes.length} recette(s).\n\n`
+        +`Remplacer les donn\u00e9es de cet appareil par celles en ligne ?`;
+      if(!confirm(q)){st.textContent="Annul\u00e9.";b("sy-pull").disabled=false;return;}
+      appliquerCloud(j);
+      drawSet();draw();
+      const s2=document.getElementById("sy-st");
+      if(s2)s2.textContent="R\u00e9cup\u00e9r\u00e9 \u2014 "+S.recipes.length+" recette(s).";
+    }catch(e){st.textContent="\u00c9chec : "+e.message;b("sy-pull").disabled=false;}
+  };
+  if(b("sy-gid"))b("sy-gid").onclick=e=>{e.target.select();};
+}
+
 let ovSet=null;
 function ouvrirReglages(){
   const ov=modal('<div id="settings"></div>',"large");
@@ -1214,8 +1347,9 @@ function drawSet(){
           <input type="file" id="s-duo-f" accept="application/json" style="display:none"/></div>`}
       <div class="status" id="s-duo-st"></div>
     </div>
+    ${carteSync()}
     <div class="set-card">
-      <h4>Sauvegarde</h4>
+      <h4>Sauvegarde manuelle</h4>
     </div>
     <div class="set-card">
       <h4>Calories</h4>
@@ -1242,8 +1376,15 @@ function drawSet(){
         <input type="file" id="s-file" accept="application/json" style="display:none"/>
       </div>
       <div class="status" id="s-bk"></div>
+    </div>
+    <div class="set-card" style="text-align:center">
+      <div class="hint">G&amp;G version <b>${VERSION}</b> — ${VERSION_DATE}<br>
+        Si un correctif semble absent, ton navigateur sert une version en cache.</div>
+      <div class="acts" style="justify-content:center">
+        <button class="btn g sm" id="s-reload">Recharger sans le cache</button></div>
     </div>`;
-  const b=i=>document.getElementById(i);
+  const b=i=>(ovSet&&ovSet.querySelector("#"+i))||document.getElementById(i);
+  brancherSync(b);
   if(b("s-savekey"))b("s-savekey").onclick=()=>{const v=b("s-key").value.trim();
     if(!v.startsWith("sk-ant"))return alert("Une clé Anthropic commence par sk-ant-");
     localStorage.setItem("anthropic-key",v);drawSet();};
@@ -1262,6 +1403,9 @@ function drawSet(){
     const v=parseInt(e.target.value,10);
     if(v>0)localStorage.setItem("quota-kcal",String(v));else localStorage.removeItem("quota-kcal");
     drawSet();draw();
+  };
+  if(b("s-reload"))b("s-reload").onclick=()=>{
+    location.replace(location.href.split("?")[0]+"?v="+Date.now());
   };
   if(b("s-nom"))b("s-nom").onchange=e=>localStorage.setItem("mon-nom",e.target.value.trim()||"Moi");
   if(b("s-duo-off"))b("s-duo-off").onclick=()=>{quitterDuo();drawSet();};
@@ -3131,6 +3275,7 @@ S.shopping=get("shopping-v1")||[];
 INV=get("invite")||null;
 S.plan=get("plan-v1")||{};
 draw();
+document.getElementById("foot-v").textContent="v"+VERSION;
 </script>
 </body>
 </html>
