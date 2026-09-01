@@ -1182,7 +1182,7 @@ const ghTok=()=>localStorage.getItem("gh-token")||"";
 const ghGist=()=>localStorage.getItem("gh-gist")||"";
 const ghDate=()=>localStorage.getItem("gh-date")||"";
 const FICHIER_GIST="g-et-g.json";
-const VERSION="44";
+const VERSION="45";
 const VERSION_DATE="31 août 2026";
 
 function paquet(){
@@ -2699,7 +2699,13 @@ function brancherRC(ov){
       const res=await askImg(imgs,
 `Voici une ou plusieurs photos de courses alimentaires : soit les produits \u00e9tal\u00e9s ou dans leurs sacs, soit un ticket de caisse.
 
-Identifie chaque aliment achet\u00e9 avec certitude (30 maximum, sans doublon). Pour un ticket de caisse, ignore les lignes qui ne sont pas des aliments (sacs, total, TVA, remises) et traduis les abr\u00e9viations en noms clairs.
+Identifie chaque aliment achet\u00e9 avec certitude (30 maximum, sans doublon).
+
+Pour un ticket de caisse :
+- Ignore tout ce qui n'est pas un produit achet\u00e9 : total, sous-total, TVA, remises, points fid\u00e9lit\u00e9, moyen de paiement, sacs, consigne, date, adresse du magasin.
+- Ignore les EN-T\u00caTES DE RAYON. Sur les tickets, des intitul\u00e9s de cat\u00e9gorie s'intercalent entre les produits, souvent en majuscules et seuls sur leur ligne : \u00ab CONDIMENTS SAUCES \u00bb, \u00ab PRODUITS FRAIS \u00bb, \u00ab FRUITS ET LEGUMES \u00bb, \u00ab CREMERIE \u00bb, \u00ab EPICERIE \u00bb, \u00ab SURGELES \u00bb, \u00ab BOISSONS \u00bb, \u00ab HYGIENE \u00bb. Ce ne sont pas des aliments : ne les reprends jamais comme produit.
+- R\u00e8gle simple en cas de doute : un rayon est g\u00e9n\u00e9rique et n'a ni prix ni quantit\u00e9 sur sa ligne, un produit a un prix. Sans prix sur la ligne, \u00e9carte-la.
+- Traduis les abr\u00e9viations du ticket en noms clairs et lisibles.
 
 Pour chaque aliment :
 - "nom" : nom court et propre en fran\u00e7ais, au singulier, sans marque ni quantit\u00e9 (ex : "Lait", "B\u0153uf hach\u00e9", "Tomate").
@@ -3541,8 +3547,8 @@ function draw(){
 function migre(v){
   let c=v.category;
   if(c==="Féculents & Épicerie")c="Féculents";
-  if(!ALLCATS.includes(c))c=v.have?"Autres":"Autres";
-  return{category:c,have:!!v.have};
+  if(!ALLCATS.includes(c))c="Autres";
+  return{category:c, have:!!v.have, qte:v.qte||"", peremption:v.peremption||""};
 }
 document.getElementById("btn-set").onclick=ouvrirReglages;
 document.getElementById("btn-theme").onclick=()=>{
